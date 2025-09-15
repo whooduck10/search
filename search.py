@@ -86,18 +86,89 @@ def depthFirstSearch(problem: SearchProblem):
     print("Is the start a goal?", problem.isGoalState(problem.getStartState()))
     print("Start's successors:", problem.getSuccessors(problem.getStartState()))
     """
-    "*** YOUR CODE HERE ***"
-    util.raiseNotDefined()
+    from util import Stack
+
+    start_state = problem.getStartState()
+    if problem.isGoalState(start_state):
+        return []
+
+    fringe = Stack()
+    fringe.push((start_state, []))  # (state, path_actions)
+    visited = set()
+
+    while not fringe.isEmpty():
+        state, path = fringe.pop()
+
+        if state in visited:
+            continue
+        visited.add(state)
+
+        if problem.isGoalState(state):
+            return path
+
+        for successor, action, step_cost in problem.getSuccessors(state):
+            if successor not in visited:
+                fringe.push((successor, path + [action]))
+
+    return []
 
 def breadthFirstSearch(problem: SearchProblem):
     """Search the shallowest nodes in the search tree first."""
-    "*** YOUR CODE HERE ***"
-    util.raiseNotDefined()
+    from util import Queue
+
+    start_state = problem.getStartState()
+    if problem.isGoalState(start_state):
+        return []
+
+    fringe = Queue()
+    fringe.push((start_state, []))  # (state, path_actions)
+    visited = set()
+
+    while not fringe.isEmpty():
+        state, path = fringe.pop()
+
+        if state in visited:
+            continue
+        visited.add(state)
+
+        if problem.isGoalState(state):
+            return path
+
+        for successor, action, step_cost in problem.getSuccessors(state):
+            if successor not in visited:
+                fringe.push((successor, path + [action]))
+
+    return []
 
 def uniformCostSearch(problem: SearchProblem):
     """Search the node of least total cost first."""
-    "*** YOUR CODE HERE ***"
-    util.raiseNotDefined()
+    from util import PriorityQueue
+
+    start_state = problem.getStartState()
+    if problem.isGoalState(start_state):
+        return []
+
+    fringe = PriorityQueue()
+    fringe.push((start_state, [], 0), 0)  # (state, path_actions, cost_so_far)
+    best_cost = {start_state: 0}
+
+    while not fringe.isEmpty():
+        state, path, cost_so_far = fringe.pop()
+
+        # If this popped path is not optimal anymore, skip it
+        if best_cost.get(state, float('inf')) < cost_so_far:
+            continue
+
+        if problem.isGoalState(state):
+            return path
+
+        for successor, action, step_cost in problem.getSuccessors(state):
+            new_cost = cost_so_far + step_cost
+            if new_cost < best_cost.get(successor, float('inf')):
+                best_cost[successor] = new_cost
+                fringe.push((successor, path + [action], new_cost), new_cost)
+
+    return []
 
 def nullHeuristic(state, problem=None):
     """
@@ -108,8 +179,35 @@ def nullHeuristic(state, problem=None):
 
 def aStarSearch(problem: SearchProblem, heuristic=nullHeuristic):
     """Search the node that has the lowest combined cost and heuristic first."""
-    "*** YOUR CODE HERE ***"
-    util.raiseNotDefined()
+    from util import PriorityQueue
+
+    start_state = problem.getStartState()
+    if problem.isGoalState(start_state):
+        return []
+
+    start_h = heuristic(start_state, problem)
+    fringe = PriorityQueue()
+    fringe.push((start_state, [], 0), start_h)  # (state, path_actions, g_cost)
+    best_g = {start_state: 0}
+
+    while not fringe.isEmpty():
+        state, path, g_cost = fringe.pop()
+
+        # If we have already found a cheaper g for this state, skip
+        if best_g.get(state, float('inf')) < g_cost:
+            continue
+
+        if problem.isGoalState(state):
+            return path
+
+        for successor, action, step_cost in problem.getSuccessors(state):
+            new_g = g_cost + step_cost
+            if new_g < best_g.get(successor, float('inf')):
+                best_g[successor] = new_g
+                f = new_g + heuristic(successor, problem)
+                fringe.push((successor, path + [action], new_g), f)
+
+    return []
 
 
 # Abbreviations

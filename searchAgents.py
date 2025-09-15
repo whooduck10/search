@@ -295,15 +295,16 @@ class CornersProblem(search.SearchProblem):
         Returns the start state (in your state space, not the full Pacman state
         space)
         """
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        start_pos = self.startingPosition
+        visited = tuple(c == start_pos for c in self.corners)
+        return (start_pos, visited)
 
     def isGoalState(self, state: Any):
         """
         Returns whether this search state is a goal state of the problem.
         """
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        position, visited = state
+        return all(visited)
 
     def getSuccessors(self, state: Any):
         """
@@ -317,15 +318,19 @@ class CornersProblem(search.SearchProblem):
         """
 
         successors = []
+        currentPosition, visited = state
         for action in [Directions.NORTH, Directions.SOUTH, Directions.EAST, Directions.WEST]:
-            # Add a successor state to the successor list if the action is legal
-            # Here's a code snippet for figuring out whether a new position hits a wall:
-            #   x,y = currentPosition
-            #   dx, dy = Actions.directionToVector(action)
-            #   nextx, nexty = int(x + dx), int(y + dy)
-            #   hitsWall = self.walls[nextx][nexty]
-
-            "*** YOUR CODE HERE ***"
+            x, y = currentPosition
+            dx, dy = Actions.directionToVector(action)
+            nextx, nexty = int(x + dx), int(y + dy)
+            if not self.walls[nextx][nexty]:
+                next_pos = (nextx, nexty)
+                visited_list = list(visited)
+                if next_pos in self.corners:
+                    idx = self.corners.index(next_pos)
+                    visited_list[idx] = True
+                next_state = (next_pos, tuple(visited_list))
+                successors.append((next_state, action, 1))
 
         self._expanded += 1 # DO NOT CHANGE
         return successors
@@ -348,20 +353,33 @@ def cornersHeuristic(state: Any, problem: CornersProblem):
     """
     A heuristic for the CornersProblem that you defined.
 
-      state:   The current search state
-               (a data structure you chose in your search problem)
-
-      problem: The CornersProblem instance for this layout.
-
-    This function should always return a number that is a lower bound on the
-    shortest path from the state to a goal of the problem; i.e.  it should be
-    admissible (as well as consistent).
+    We estimate by repeatedly going to the nearest remaining corner using
+    Manhattan distance (a lower bound on true maze distance), summing these
+    distances. This is admissible and consistent for grid moves with unit cost.
     """
-    corners = problem.corners # These are the corner coordinates
-    walls = problem.walls # These are the walls of the maze, as a Grid (game.py)
+    corners = problem.corners
+    position, visited = state
 
-    "*** YOUR CODE HERE ***"
-    return 0 # Default to trivial solution
+    remaining = [c for i, c in enumerate(corners) if not visited[i]]
+    if not remaining:
+        return 0
+
+    # Greedy lower bound: sum of nearest distances visiting remaining corners
+    estimate = 0
+    current = position
+    remaining_set = set(remaining)
+    while remaining_set:
+        dists = [util.manhattanDistance(current, c) for c in remaining_set]
+        dmin = min(dists)
+        estimate += dmin
+        # Move to the closest corner for the next step in the lower bound
+        for c in remaining_set:
+            if util.manhattanDistance(current, c) == dmin:
+                current = c
+                remaining_set.remove(c)
+                break
+
+    return estimate
 
 class AStarCornersAgent(SearchAgent):
     "A SearchAgent for FoodSearchProblem using A* and your foodHeuristic"
@@ -454,8 +472,62 @@ def foodHeuristic(state: Tuple[Tuple, List[List]], problem: FoodSearchProblem):
     problem.heuristicInfo['wallCount']
     """
     position, foodGrid = state
-    "*** YOUR CODE HERE ***"
-    return 0
+    food_list = foodGrid.asList()
+    if not food_list:
+        return 0
+
+    def manh(a, b):
+        return util.manhattanDistance(a, b)
+
+    # Manhattan MST + nearest-food from current position (baseline bound)
+    start_to_food = min(manh(position, f) for f in food_list)
+    if len(food_list) == 1:
+        manhattan_bound = start_to_food
+    else:
+        unvisited = set(food_list)
+        start_node = min(unvisited, key=lambda p: manh(position, p))
+        unvisited.remove(start_node)
+        visited = {start_node}
+        mst_cost = 0
+        while unvisited:
+            best_edge_cost = None
+            best_next = None
+            for v in visited:
+                for u in unvisited:
+                    c = manh(v, u)
+                    if best_edge_cost is None or c < best_edge_cost:
+                        best_edge_cost = c
+                        best_next = u
+            mst_cost += best_edge_cost
+            visited.add(best_next)
+            unvisited.remove(best_next)
+        manhattan_bound = start_to_food + mst_cost
+
+    # Maze-distance based diameter enhancements (cached)
+    md_cache = problem.heuristicInfo.setdefault('mazeDist', {})
+
+    def md(a, b):
+        key = tuple(sorted((a, b)))
+        if key not in md_cache:
+            md_cache[key] = mazeDistance(a, b, problem.startingGameState)
+        return md_cache[key]
+
+    # Limit for pairwise computations to keep runtime reasonable
+    max_pairwise = 20
+    if len(food_list) <= max_pairwise:
+        farthest_from_pos = max(md(position, f) for f in food_list)
+        diameter = 0
+        # Compute pairwise maximum maze distance among foods
+        for i in range(len(food_list)):
+            for j in range(i + 1, len(food_list)):
+                d = md(food_list[i], food_list[j])
+                if d > diameter:
+                    diameter = d
+        maze_bound = max(farthest_from_pos, diameter)
+        return max(manhattan_bound, maze_bound)
+    else:
+        # For many foods, fall back to the manhattan MST bound
+        return manhattan_bound
 
 class ClosestDotSearchAgent(SearchAgent):
     "Search for all food using a sequence of searches"
@@ -485,8 +557,7 @@ class ClosestDotSearchAgent(SearchAgent):
         walls = gameState.getWalls()
         problem = AnyFoodSearchProblem(gameState)
 
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        return search.bfs(problem)
 
 class AnyFoodSearchProblem(PositionSearchProblem):
     """
@@ -520,9 +591,7 @@ class AnyFoodSearchProblem(PositionSearchProblem):
         complete the problem definition.
         """
         x,y = state
-
-        "*** YOUR CODE HERE ***"
-        util.raiseNotDefined()
+        return self.food[x][y]
 
 def mazeDistance(point1: Tuple[int, int], point2: Tuple[int, int], gameState: pacman.GameState) -> int:
     """
